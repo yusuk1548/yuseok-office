@@ -17,11 +17,14 @@
   </head>
   <body>
     <div id="app">
-      <!-- CSS3D layer (behind WebGL cutout for physically accurate depth occlusion) -->
+      <!-- CSS3D layer (static monitor preview only; always pointer-events: none) -->
       <div id="css3d-container"></div>
 
       <!-- WebGL 3D Studio Canvas -->
       <div id="webgl-container"></div>
+
+      <!-- Stage 2 Fullscreen Live Portfolio Iframe Overlay (z-index: 50) -->
+      <div id="fullscreen-portfolio" class="fullscreen-portfolio" aria-hidden="true"></div>
 
       <!-- Loading Overlay -->
       <div id="loading-overlay" aria-live="polite">
@@ -34,24 +37,13 @@
         </div>
       </div>
 
-      <!-- Top Navigation Bar -->
+      <!-- Top-Left Floating Back Button (z-index: 100, always above fullscreen iframe) -->
       <header class="hud-top">
         <button id="back-btn" class="hud-pill hud-back is-hidden" type="button" aria-label="이전 시점으로 돌아가기">
           <span class="hud-back-arrow" aria-hidden="true">←</span>
           <span id="back-btn-label">전체 보기</span>
           <kbd class="hud-kbd">ESC</kbd>
         </button>
-
-        <a
-          id="external-link"
-          class="hud-pill hud-external"
-          href="https://yuseok-portfolio.vercel.app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <span>새 탭에서 포트폴리오 열기</span>
-          <span class="hud-ext-arrow" aria-hidden="true">↗</span>
-        </a>
       </header>
 
       <!-- Stage 0 Bottom Prompt -->
@@ -69,7 +61,7 @@
         <span>모니터를 클릭하여 포트폴리오 조작하기</span>
       </div>
 
-      <!-- Stage 1 Subtle Helper (when not hovering monitor) -->
+      <!-- Stage 1 Ambient Helper -->
       <div id="stage1-hint" class="hud-stage1-hint is-hidden">
         <span>마우스를 움직여 시야를 둘러보고, 모니터를 클릭해 보세요</span>
       </div>

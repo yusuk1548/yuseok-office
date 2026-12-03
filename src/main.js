@@ -8,10 +8,11 @@ import { CameraRig, STAGE } from './cameraRig.js';
 import { UIController } from './ui.js';
 
 const PORTFOLIO_URL = 'https://yuseok-portfolio.vercel.app';
-const IFRAME_WIDTH = 1440;
+const PREVIEW_WIDTH = 1440;
 
 const webglContainer = document.getElementById('webgl-container');
 const css3dContainer = document.getElementById('css3d-container');
+const fullscreenPortfolioEl = document.getElementById('fullscreen-portfolio');
 
 const { webglRenderer, cssRenderer } = createRenderers(webglContainer, css3dContainer);
 const { scene: webglScene, hdrPromise } = createStudioScene(webglRenderer);
@@ -25,19 +26,16 @@ const camera = new THREE.PerspectiveCamera(
 );
 
 let cameraRig = null;
-let monitorHitMesh = null;
+// All raycast targets representing the monitor (dedicated screen hitbox + 3D monitor body/stand meshes)
+const monitorClickTargets = [];
 let monitorHoverFrame = null;
 let hoverFrameOpacity = 0;
 
-// Monitor screen DOM & lazy iframe lifecycle state (prevents dual WebGL GPU contention)
-let monitorWrapperEl = null;
-let previewLoadingBadgeEl = null;
+// Fullscreen Stage 2 live iframe lifecycle state
 let liveIframeEl = null;
-let isIframeLoaded = false;
-let iframeFallbackTimer = null;
 let iframeUnmountTimer = null;
 
-// Outer 3D render loop control (paused during Stage 2 so inner portfolio runs at 100% GPU)
+// Outer 3D render loop state (paused at 0% GPU while fullscreen portfolio is open)
 let rafId = null;
 let isLoopPaused = false;
 const clock = new THREE.Clock();
@@ -67,78 +65,54 @@ function pauseOuterRenderLoop() {
 function resumeOuterRenderLoop() {
   if (!isLoopPaused && rafId !== null) return;
   isLoopPaused = false;
-  clock.getDelta(); // Reset elapsed delta to prevent jump after pause
+  clock.getDelta();
   rafId = requestAnimationFrame(animate);
 }
 
-function revealLiveIframeIfReady() {
-  if (!cameraRig || cameraRig.stage !== STAGE.MONITOR) return;
-  if (!liveIframeEl || !isIframeLoaded) return;
-  liveIframeEl.classList.add('is-active');
-}
+/**
+ * Starts mounting the fullscreen live iframe in #fullscreen-portfolio while
+ * the camera is zooming in (~0.68s), so it is ready right as the zoom completes.
+ */
+function prepareFullscreenPortfolio() {
+  if (!fullscreenPortfolioEl) return;
 
-function mountLiveIframe() {
-  if (!monitorWrapperEl) return;
-
-  // Cancel any pending teardown if user re-enters Stage 2 quickly
   if (iframeUnmountTimer !== null) {
     clearTimeout(iframeUnmountTimer);
     iframeUnmountTimer = null;
   }
 
-  if (previewLoadingBadgeEl) {
-    previewLoadingBadgeEl.classList.add('is-visible');
-  }
+  if (liveIframeEl) return;
 
-  if (liveIframeEl) {
-    if (isIframeLoaded && cameraRig && cameraRig.isSettledAtMonitor()) {
-      liveIframeEl.classList.add('is-active');
-    }
-    return;
-  }
-
-  isIframeLoaded = false;
   const iframe = document.createElement('iframe');
-  iframe.className = 'monitor-screen-iframe';
+  iframe.className = 'fullscreen-portfolio-iframe';
   iframe.src = PORTFOLIO_URL;
   iframe.title = 'Yu-Seok Jung Interactive Portfolio';
   iframe.setAttribute('allow', 'fullscreen; clipboard-read; clipboard-write');
-
-  const markReady = () => {
-    if (iframeFallbackTimer !== null) {
-      clearTimeout(iframeFallbackTimer);
-      iframeFallbackTimer = null;
-    }
-    isIframeLoaded = true;
-    // Fade in once camera has arrived (or immediately if already settled)
-    if (cameraRig && cameraRig.stage === STAGE.MONITOR && cameraRig.isSettledAtMonitor()) {
-      revealLiveIframeIfReady();
-    }
-  };
-
-  iframe.addEventListener('load', markReady, { once: true });
-
-  // Safety fallback in case third-party subresources delay the load event
-  iframeFallbackTimer = window.setTimeout(markReady, 2200);
-
-  monitorWrapperEl.appendChild(iframe);
+  fullscreenPortfolioEl.appendChild(iframe);
   liveIframeEl = iframe;
 }
 
-function unmountLiveIframe() {
-  if (iframeFallbackTimer !== null) {
-    clearTimeout(iframeFallbackTimer);
-    iframeFallbackTimer = null;
-  }
+/**
+ * Smoothly reveals the 100vw x 100dvh live portfolio iframe and pauses the 3D loop.
+ */
+function openFullscreenPortfolio() {
+  if (!fullscreenPortfolioEl || !cameraRig || cameraRig.stage !== STAGE.MONITOR) return;
+  prepareFullscreenPortfolio();
+  fullscreenPortfolioEl.classList.add('is-open');
+  fullscreenPortfolioEl.setAttribute('aria-hidden', 'false');
+}
 
-  if (previewLoadingBadgeEl) {
-    previewLoadingBadgeEl.classList.remove('is-visible');
-  }
+/**
+ * Smoothly fades out the fullscreen iframe, resumes the 3D zoom-out immediately,
+ * and destroys the iframe after fade-out to release its WebGL GPU context.
+ */
+function closeFullscreenPortfolio() {
+  if (!fullscreenPortfolioEl) return;
+
+  fullscreenPortfolioEl.classList.remove('is-open');
+  fullscreenPortfolioEl.setAttribute('aria-hidden', 'true');
 
   if (!liveIframeEl) return;
-
-  // Fade out smoothly back to lightweight CSS preview first
-  liveIframeEl.classList.remove('is-active');
 
   if (iframeUnmountTimer !== null) {
     clearTimeout(iframeUnmountTimer);
@@ -148,14 +122,12 @@ function unmountLiveIframe() {
   iframeUnmountTimer = window.setTimeout(() => {
     iframeUnmountTimer = null;
     if (cameraRig && cameraRig.stage === STAGE.MONITOR) return;
-    // Release inner WebGL context completely so Stages 0 & 1 stay locked at 60fps
     iframeToDestroy.src = 'about:blank';
     iframeToDestroy.remove();
     if (liveIframeEl === iframeToDestroy) {
       liveIframeEl = null;
-      isIframeLoaded = false;
     }
-  }, 320);
+  }, 400);
 }
 
 function setStage(nextStage) {
@@ -165,12 +137,12 @@ function setStage(nextStage) {
   ui.updateStage(nextStage);
 
   if (nextStage === STAGE.MONITOR) {
-    // Keep outer 3D loop running for smooth zoom-in, and start lazy-loading live iframe
+    // Pre-mount fullscreen iframe during the 0.68s 3D zoom-in for seamless baton-pass
     resumeOuterRenderLoop();
-    mountLiveIframe();
+    prepareFullscreenPortfolio();
   } else {
-    // Immediately resume outer 3D loop and fade out + destroy inner WebGL iframe
-    unmountLiveIframe();
+    // Fade out fullscreen iframe & immediately resume 3D camera glide back to desk/overview
+    closeFullscreenPortfolio();
     resumeOuterRenderLoop();
   }
 }
@@ -185,19 +157,18 @@ function stepBack() {
 }
 
 /**
- * Builds the ultra-lightweight CSS preview screen (Stage 0 & 1),
- * the CSS3DObject container for the lazy Stage 2 iframe,
- * the WebGL depth-cutout plane, raycast click target, and hover rim.
+ * Attaches the lightweight /monitor-preview.png screen inside the 3D monitor bezel,
+ * creates a dedicated DoubleSide front hitbox plane + registers the 3D monitor body
+ * meshes so clicking anywhere on the monitor screen, bezel, or body is 100% detected.
  */
-function attachMonitorScreen(monitor) {
-  const iframeHeight = Math.round(IFRAME_WIDTH / monitor.aspect);
+function attachMonitorScreen(monitor, model) {
+  const previewHeight = Math.round(PREVIEW_WIDTH / monitor.aspect);
 
   const wrapper = document.createElement('div');
   wrapper.className = 'monitor-screen-wrapper';
-  wrapper.style.width = `${IFRAME_WIDTH}px`;
-  wrapper.style.height = `${iframeHeight}px`;
+  wrapper.style.width = `${PREVIEW_WIDTH}px`;
+  wrapper.style.height = `${previewHeight}px`;
 
-  // Lightweight static image preview shown during Stages 0 & 1 (0% WebGL overhead)
   const preview = document.createElement('div');
   preview.className = 'monitor-preview';
 
@@ -208,31 +179,23 @@ function attachMonitorScreen(monitor) {
   previewImg.draggable = false;
   preview.appendChild(previewImg);
 
-  const loadingBadge = document.createElement('div');
-  loadingBadge.className = 'monitor-loading-badge';
-  loadingBadge.innerHTML = '<span class="monitor-loading-dot"></span><span>포트폴리오 연결 중...</span>';
-  preview.appendChild(loadingBadge);
-
   wrapper.appendChild(preview);
 
   const gloss = document.createElement('div');
   gloss.className = 'monitor-screen-gloss';
   wrapper.appendChild(gloss);
 
-  monitorWrapperEl = wrapper;
-  previewLoadingBadgeEl = loadingBadge;
-
   const cssObject = new CSS3DObject(wrapper);
   cssObject.position.copy(monitor.frontOffsetCenter);
   cssObject.quaternion.copy(monitor.quaternion);
   cssObject.scale.set(
-    monitor.width / IFRAME_WIDTH,
-    monitor.height / iframeHeight,
+    monitor.width / PREVIEW_WIDTH,
+    monitor.height / previewHeight,
     1
   );
   cssScene.add(cssObject);
 
-  // WebGL NoBlending cutout plane for true 3D depth occlusion
+  // WebGL NoBlending cutout plane for physically accurate 3D depth occlusion
   const cutoutGeo = new THREE.PlaneGeometry(monitor.width, monitor.height);
   const cutoutMat = new THREE.MeshBasicMaterial({
     color: 0x000000,
@@ -246,25 +209,37 @@ function attachMonitorScreen(monitor) {
   cutoutMesh.name = 'MonitorScreenCutout';
   webglScene.add(cutoutMesh);
 
-  // Invisible 2-triangle raycast hit plane covering monitor bezel face
-  const hitGeo = new THREE.PlaneGeometry(monitor.outerWidth, monitor.outerHeight);
+  // Dedicated transparent click hitbox slightly in front of the screen (DoubleSide, covers full screen + bezel)
+  const hitGeo = new THREE.PlaneGeometry(monitor.outerWidth + 2, monitor.outerHeight + 2);
   const hitMat = new THREE.MeshBasicMaterial({
     color: 0xffffff,
     transparent: true,
     opacity: 0,
     depthWrite: false,
+    side: THREE.DoubleSide,
   });
-  monitorHitMesh = new THREE.Mesh(hitGeo, hitMat);
-  monitorHitMesh.position
+  const monitorHitPlane = new THREE.Mesh(hitGeo, hitMat);
+  monitorHitPlane.position
     .copy(monitor.frontOffsetCenter)
-    .addScaledVector(monitor.normal, 0.08);
-  monitorHitMesh.quaternion.copy(monitor.quaternion);
-  monitorHitMesh.name = 'MonitorClickTarget';
-  webglScene.add(monitorHitMesh);
+    .addScaledVector(monitor.normal, 0.25);
+  monitorHitPlane.quaternion.copy(monitor.quaternion);
+  monitorHitPlane.name = 'MonitorClickHitbox';
+  monitorHitPlane.updateMatrixWorld(true);
+  webglScene.add(monitorHitPlane);
 
-  // Subtle warm hover rim around active screen area (Stage 1 hover cue)
-  const hw = monitor.width * 0.5 + 0.18;
-  const hh = monitor.height * 0.5 + 0.18;
+  // Register BOTH the dedicated screen hitbox AND the actual 3D monitor body/bezel/stand meshes
+  monitorClickTargets.length = 0;
+  monitorClickTargets.push(monitorHitPlane);
+  const monitorBodyNames = new Set(['Object_61', 'Object_63', 'Object_64']);
+  model.traverse((child) => {
+    if (child.isMesh && monitorBodyNames.has(child.name)) {
+      monitorClickTargets.push(child);
+    }
+  });
+
+  // Subtle warm hover rim around the active screen area (Stage 1 hover feedback)
+  const hw = monitor.width * 0.5 + 0.22;
+  const hh = monitor.height * 0.5 + 0.22;
   const borderPoints = [
     new THREE.Vector3(-hw, -hh, 0),
     new THREE.Vector3(hw, -hh, 0),
@@ -281,26 +256,31 @@ function attachMonitorScreen(monitor) {
   monitorHoverFrame = new THREE.LineLoop(borderGeo, borderMat);
   monitorHoverFrame.position
     .copy(monitor.frontOffsetCenter)
-    .addScaledVector(monitor.normal, 0.12);
+    .addScaledVector(monitor.normal, 0.16);
   monitorHoverFrame.quaternion.copy(monitor.quaternion);
   monitorHoverFrame.visible = false;
   webglScene.add(monitorHoverFrame);
 }
 
-// Pointer & keyboard interaction handlers
+// Accurate NDC pointer coordinates relative to WebGL canvas bounds
 function updatePointerCoords(clientX, clientY) {
-  pointerNDC.x = (clientX / window.innerWidth) * 2 - 1;
-  pointerNDC.y = -(clientY / window.innerHeight) * 2 + 1;
+  const rect = webglRenderer.domElement.getBoundingClientRect();
+  if (rect.width === 0 || rect.height === 0) return;
+  pointerNDC.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+  pointerNDC.y = -((clientY - rect.top) / rect.height) * 2 + 1;
   if (cameraRig) {
     cameraRig.setPointer(pointerNDC.x, pointerNDC.y);
   }
 }
 
 function isPointerOverMonitor() {
-  if (!monitorHitMesh || !cameraRig) return false;
+  if (monitorClickTargets.length === 0 || !cameraRig) return false;
+  camera.updateMatrixWorld();
   raycaster.setFromCamera(pointerNDC, camera);
-  const hits = raycaster.intersectObject(monitorHitMesh, false);
-  return hits.length > 0;
+  const hits = raycaster.intersectObjects(monitorClickTargets, false);
+  return hits.some(
+    (hit) => hit.object.name === 'MonitorClickHitbox' || hit.point.x < 40
+  );
 }
 
 window.addEventListener('pointermove', (e) => {
@@ -313,13 +293,15 @@ window.addEventListener('pointermove', (e) => {
 
 webglContainer.addEventListener('pointerdown', (e) => {
   pointerDownPos = { x: e.clientX, y: e.clientY };
+  updatePointerCoords(e.clientX, e.clientY);
 });
 
 webglContainer.addEventListener('click', (e) => {
   if (!cameraRig) return;
 
+  // Forgiving movement threshold so trackpad taps always register reliably
   const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
-  if (dist > 8) return;
+  if (dist > 18) return;
 
   updatePointerCoords(e.clientX, e.clientY);
 
@@ -330,13 +312,6 @@ webglContainer.addEventListener('click', (e) => {
       setStage(STAGE.MONITOR);
     }
   }
-});
-
-// In Stage 2, clicking the studio margin outside the monitor smoothly steps back to Stage 1
-document.getElementById('app').addEventListener('click', (e) => {
-  if (!cameraRig || cameraRig.stage !== STAGE.MONITOR) return;
-  if (e.target.closest('.hud-top') || e.target.closest('.monitor-screen-wrapper')) return;
-  setStage(STAGE.DESK);
 });
 
 window.addEventListener('keydown', (e) => {
@@ -357,14 +332,13 @@ window.addEventListener('resize', () => {
   if (cameraRig) {
     cameraRig.recomputePoses();
     if (isLoopPaused) {
-      // Keep Stage 2 framing crisp on resize without waking the continuous loop
       cameraRig.snapToCurrentStage();
       renderSingleFrame();
     }
   }
 });
 
-// Main 60fps animation loop (automatically pauses when settled in Stage 2)
+// Main 60fps 3D animation loop (auto-pauses at 0% GPU while Stage 2 fullscreen portfolio is open)
 function animate() {
   if (isLoopPaused) {
     rafId = null;
@@ -379,15 +353,14 @@ function animate() {
   }
 
   if (monitorHoverFrame) {
-    const targetOpacity = ui.isHoveringMonitor ? 0.85 : 0;
+    const targetOpacity = ui.isHoveringMonitor ? 0.9 : 0;
     hoverFrameOpacity +=
-      (targetOpacity - hoverFrameOpacity) * (1 - Math.exp(-10 * Math.min(dt, 0.05)));
+      (targetOpacity - hoverFrameOpacity) * (1 - Math.exp(-12 * Math.min(dt, 0.05)));
     monitorHoverFrame.material.opacity = hoverFrameOpacity;
     monitorHoverFrame.visible = hoverFrameOpacity > 0.01;
   }
 
-  // Once Stage 2 zoom-in settles cleanly on the monitor:
-  // 1) Snap exact final frame, 2) Pause outer 3D loop (0% outer GPU usage), 3) Reveal live iframe
+  // Stage 2 baton-pass: once 0.68s zoom fills viewport, pause 3D loop & fade in 100vw fullscreen iframe
   if (cameraRig && cameraRig.isSettledAtMonitor()) {
     cameraRig.snapToCurrentStage();
     if (monitorHoverFrame) {
@@ -396,7 +369,7 @@ function animate() {
     }
     renderSingleFrame();
     pauseOuterRenderLoop();
-    revealLiveIframeIfReady();
+    openFullscreenPortfolio();
     return;
   }
 
@@ -419,7 +392,7 @@ async function init() {
     // 2. Apply curated part-level PBR materials across all 64 meshes & sub-parts
     applyOfficeMaterials(model);
 
-    attachMonitorScreen(monitorInfo);
+    attachMonitorScreen(monitorInfo, model);
 
     cameraRig = new CameraRig(camera, monitorInfo);
 
@@ -427,6 +400,7 @@ async function init() {
       setStage,
       getStage: () => cameraRig.stage,
       isLoopPaused: () => isLoopPaused,
+      monitorClickTargets,
       monitorInfo,
       camera,
       cameraRig,
