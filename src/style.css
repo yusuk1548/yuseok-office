@@ -461,7 +461,9 @@ body.stage-2 .hud-kbd {
 
   .hud-bottom-prompt {
     bottom: 24px;
-    padding: 12px 20px;
+    width: min(400px, calc(100% - 24px));
+    padding: 12px 12px;
+    word-break: keep-all;
   }
 
   .hud-hover-hint,
