@@ -34,6 +34,9 @@ let hoverFrameOpacity = 0;
 // Fullscreen Stage 2 live iframe lifecycle state
 let liveIframeEl = null;
 let iframeUnmountTimer = null;
+let hide3DLayersTimer = null;
+let is3DLayersHidden = false;
+let needsResizeSync = false;
 
 // Outer 3D render loop state (paused at 0% GPU while fullscreen portfolio is open)
 let rafId = null;
@@ -92,21 +95,78 @@ function prepareFullscreenPortfolio() {
   liveIframeEl = iframe;
 }
 
+function setOuter3DLayersVisible(visible) {
+  is3DLayersHidden = !visible;
+  const val = visible ? 'visible' : 'hidden';
+  webglContainer.style.visibility = val;
+  webglRenderer.domElement.style.visibility = val;
+  css3dContainer.style.visibility = val;
+}
+
+function clearHide3DLayersTimer() {
+  if (hide3DLayersTimer !== null) {
+    clearTimeout(hide3DLayersTimer);
+    hide3DLayersTimer = null;
+  }
+}
+
 /**
- * Smoothly reveals the 100vw x 100dvh live portfolio iframe and pauses the 3D loop.
+ * Smoothly reveals the 100vw x 100dvh live portfolio iframe, ensures the outer 3D
+ * rAF loop is cancelled, and hides WebGL + CSS3D layers (visibility: hidden) as soon
+ * as the fade-in finishes so the browser GPU compositor drops them completely.
  */
 function openFullscreenPortfolio() {
   if (!fullscreenPortfolioEl || !cameraRig || cameraRig.stage !== STAGE.MONITOR) return;
   prepareFullscreenPortfolio();
+  clearHide3DLayersTimer();
+
+  const finalizeHide3D = () => {
+    clearHide3DLayersTimer();
+    if (!cameraRig || cameraRig.stage !== STAGE.MONITOR) return;
+    pauseOuterRenderLoop();
+    setOuter3DLayersVisible(false);
+  };
+
+  const onFadeInEnd = (e) => {
+    if (e.target !== fullscreenPortfolioEl || e.propertyName !== 'opacity') return;
+    fullscreenPortfolioEl.removeEventListener('transitionend', onFadeInEnd);
+    finalizeHide3D();
+  };
+
+  fullscreenPortfolioEl.addEventListener('transitionend', onFadeInEnd);
+  // Safety fallback slightly longer than CSS 0.38s fade-in transition
+  hide3DLayersTimer = window.setTimeout(() => {
+    fullscreenPortfolioEl.removeEventListener('transitionend', onFadeInEnd);
+    finalizeHide3D();
+  }, 420);
+
   fullscreenPortfolioEl.classList.add('is-open');
   fullscreenPortfolioEl.setAttribute('aria-hidden', 'false');
 }
 
 /**
- * Smoothly fades out the fullscreen iframe, resumes the 3D zoom-out immediately,
- * and destroys the iframe after fade-out to release its WebGL GPU context.
+ * Immediately restores visibility of WebGL + CSS3D layers, fades out the fullscreen iframe,
+ * resumes the 3D zoom-out loop, and destroys the iframe after fade-out.
  */
 function closeFullscreenPortfolio() {
+  clearHide3DLayersTimer();
+
+  if (is3DLayersHidden) {
+    setOuter3DLayersVisible(true);
+    if (needsResizeSync && cameraRig) {
+      needsResizeSync = false;
+      const width = window.innerWidth;
+      const height = window.innerHeight;
+      camera.aspect = width / height;
+      camera.updateProjectionMatrix();
+      webglRenderer.setSize(width, height);
+      cssRenderer.setSize(width, height);
+      cameraRig.recomputePoses();
+      cameraRig.snapToCurrentStage();
+    }
+    renderSingleFrame();
+  }
+
   if (!fullscreenPortfolioEl) return;
 
   fullscreenPortfolioEl.classList.remove('is-open');
@@ -321,6 +381,12 @@ window.addEventListener('keydown', (e) => {
 });
 
 window.addEventListener('resize', () => {
+  if (is3DLayersHidden) {
+    // Defer 3D resize while fullscreen portfolio is active so outer GPU stays 0% idle
+    needsResizeSync = true;
+    return;
+  }
+
   const width = window.innerWidth;
   const height = window.innerHeight;
   camera.aspect = width / height;
@@ -400,6 +466,7 @@ async function init() {
       setStage,
       getStage: () => cameraRig.stage,
       isLoopPaused: () => isLoopPaused,
+      is3DLayersHidden: () => is3DLayersHidden,
       monitorClickTargets,
       monitorInfo,
       camera,
