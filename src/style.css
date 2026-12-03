@@ -1,0 +1,496 @@
+:root {
+  --studio-bg: #d4d4d6;
+  --ink-primary: #1f2124;
+  --ink-secondary: #52555c;
+  --glass-bg: rgba(246, 246, 248, 0.78);
+  --glass-bg-hover: rgba(252, 252, 254, 0.94);
+  --glass-border: rgba(31, 33, 36, 0.12);
+  --glass-shadow: 0 8px 28px rgba(24, 26, 30, 0.1);
+  --accent-warm: #8c5a3c;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: var(--studio-bg);
+  color: var(--ink-primary);
+  font-family: 'Inter', 'Noto Sans KR', -apple-system, BlinkMacSystemFont, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  user-select: none;
+}
+
+#app {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 42%, #dedee0 0%, #d4d4d6 62%, #c8c8cc 100%);
+}
+
+/* Layer 1: CSS3D Renderer (behind WebGL cutout for true 3D occlusion) */
+#css3d-container {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* Layer 2: WebGL Renderer */
+#webgl-container {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+  pointer-events: auto;
+  transition: cursor 0.15s ease;
+}
+
+#webgl-container canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Interactive mode in Stage 2: pass events through WebGL to CSS3D iframe */
+body.stage-2 #webgl-container {
+  pointer-events: none;
+}
+
+body.stage-0 #webgl-container {
+  cursor: pointer;
+}
+
+body.stage-1 #webgl-container {
+  cursor: default;
+}
+
+body.stage-1.hovering-monitor #webgl-container {
+  cursor: pointer;
+}
+
+/* CSS3D Monitor Screen Wrapper, Lightweight CSS Preview & Lazy Iframe */
+.monitor-screen-wrapper {
+  position: relative;
+  background: #0a0d14;
+  overflow: hidden;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  pointer-events: none;
+  border-radius: 3px;
+}
+
+/* Lightweight static image preview (0% WebGL overhead in Stages 0 & 1) */
+.monitor-preview {
+  position: absolute;
+  inset: 0;
+  background: #0a0d14;
+  pointer-events: none;
+  user-select: none;
+  overflow: hidden;
+}
+
+.monitor-preview-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  pointer-events: none;
+  transition: filter 0.25s ease;
+}
+
+body.stage-1.hovering-monitor .monitor-preview-img {
+  filter: brightness(1.06);
+}
+
+.monitor-loading-badge {
+  position: absolute;
+  left: 50%;
+  bottom: 48px;
+  transform: translateX(-50%) translateY(10px);
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 28px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(12, 16, 24, 0.82);
+  color: #f4f6fa;
+  font-size: 20px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+
+.monitor-loading-badge.is-visible {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+.monitor-loading-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #f0c987;
+  animation: pulse-dot 1.4s ease-in-out infinite;
+}
+
+/* Lazy-mounted live iframe: fades in smoothly only when Stage 2 activates */
+.monitor-screen-iframe {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #0a0d14;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.monitor-screen-iframe.is-active {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+body.stage-2 .monitor-screen-wrapper {
+  pointer-events: auto;
+}
+
+/* Subtle screen glass sheen overlay (non-interactive) */
+.monitor-screen-gloss {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  pointer-events: none;
+  background: linear-gradient(
+    132deg,
+    rgba(255, 252, 245, 0.08) 0%,
+    rgba(255, 255, 255, 0.02) 32%,
+    rgba(255, 255, 255, 0) 58%
+  );
+  transition: opacity 0.45s ease;
+}
+
+body.stage-2 .monitor-screen-gloss {
+  opacity: 0;
+}
+
+/* Loading Overlay */
+#loading-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--studio-bg);
+  transition: opacity 0.75s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.75s ease;
+}
+
+#loading-overlay.is-loaded {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.loading-inner {
+  width: min(320px, 80vw);
+  text-align: center;
+}
+
+.loading-brand {
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.24em;
+  color: var(--ink-primary);
+  margin-bottom: 18px;
+}
+
+.loading-bar-track {
+  width: 100%;
+  height: 2px;
+  background: rgba(36, 33, 28, 0.12);
+  border-radius: 999px;
+  overflow: hidden;
+  margin-bottom: 12px;
+}
+
+.loading-bar-fill {
+  width: 0%;
+  height: 100%;
+  background: var(--ink-primary);
+  border-radius: 999px;
+  transition: width 0.2s ease-out;
+}
+
+.loading-status {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--ink-secondary);
+  letter-spacing: 0.02em;
+}
+
+/* Top HUD */
+.hud-top {
+  position: fixed;
+  top: 22px;
+  left: 24px;
+  right: 24px;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  pointer-events: none;
+}
+
+.hud-pill {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 1px solid var(--glass-border);
+  background: var(--glass-bg);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: var(--glass-shadow);
+  color: var(--ink-primary);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    opacity 0.35s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.35s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.hud-pill:hover {
+  background: var(--glass-bg-hover);
+  border-color: rgba(36, 33, 28, 0.22);
+  transform: translateY(-1px);
+  box-shadow: 0 10px 30px rgba(42, 36, 26, 0.13);
+}
+
+.hud-pill:active {
+  transform: translateY(0);
+}
+
+.hud-back.is-hidden {
+  opacity: 0;
+  transform: translateY(-8px);
+  pointer-events: none;
+}
+
+.hud-back-arrow {
+  font-size: 14px;
+  line-height: 1;
+}
+
+.hud-kbd {
+  margin-left: 2px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  border: 1px solid rgba(36, 33, 28, 0.14);
+  background: rgba(36, 33, 28, 0.05);
+  font-family: 'Inter', monospace;
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  color: var(--ink-secondary);
+}
+
+.hud-ext-arrow {
+  font-size: 14px;
+  line-height: 1;
+  opacity: 0.78;
+}
+
+/* Stage 0 Minimal Bottom Prompt */
+.hud-bottom-prompt {
+  position: fixed;
+  left: 50%;
+  bottom: 36px;
+  z-index: 25;
+  transform: translateX(-50%) translateY(0);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 26px;
+  border-radius: 999px;
+  border: 1px solid var(--glass-border);
+  background: var(--glass-bg);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: var(--glass-shadow);
+  pointer-events: none;
+  text-align: center;
+  transition:
+    opacity 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.hud-bottom-prompt.is-hidden {
+  opacity: 0;
+  transform: translateX(-50%) translateY(14px);
+}
+
+.prompt-title {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.24em;
+  color: var(--ink-primary);
+}
+
+.prompt-subtitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--ink-secondary);
+  letter-spacing: -0.01em;
+}
+
+.prompt-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent-warm);
+  animation: pulse-dot 2s ease-in-out infinite;
+}
+
+/* Stage 1 Monitor Hover Hint */
+.hud-hover-hint {
+  position: fixed;
+  left: 50%;
+  bottom: 36px;
+  z-index: 26;
+  transform: translateX(-50%) translateY(0);
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 11px 20px;
+  border-radius: 999px;
+  border: 1px solid rgba(36, 33, 28, 0.16);
+  background: rgba(32, 29, 25, 0.84);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 12px 32px rgba(24, 20, 14, 0.2);
+  color: #f7f4ee;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  pointer-events: none;
+  white-space: nowrap;
+  transition:
+    opacity 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.hud-hover-hint.is-hidden {
+  opacity: 0;
+  transform: translateX(-50%) translateY(10px);
+}
+
+.hint-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #f0c987;
+  box-shadow: 0 0 10px rgba(240, 201, 135, 0.75);
+}
+
+/* Stage 1 Ambient Hint */
+.hud-stage1-hint {
+  position: fixed;
+  left: 50%;
+  bottom: 36px;
+  z-index: 24;
+  transform: translateX(-50%) translateY(0);
+  padding: 9px 18px;
+  border-radius: 999px;
+  border: 1px solid var(--glass-border);
+  background: rgba(248, 245, 239, 0.68);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: var(--ink-secondary);
+  font-size: 12.5px;
+  font-weight: 400;
+  pointer-events: none;
+  white-space: nowrap;
+  transition:
+    opacity 0.35s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.hud-stage1-hint.is-hidden {
+  opacity: 0;
+  transform: translateX(-50%) translateY(10px);
+}
+
+@keyframes pulse-dot {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(0.9);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.2);
+  }
+}
+
+@media (max-width: 640px) {
+  .hud-top {
+    top: 14px;
+    left: 14px;
+    right: 14px;
+  }
+
+  .hud-pill {
+    height: 36px;
+    padding: 0 12px;
+    font-size: 12px;
+  }
+
+  .hud-kbd {
+    display: none;
+  }
+
+  .hud-bottom-prompt {
+    bottom: 24px;
+    padding: 12px 20px;
+  }
+
+  .hud-hover-hint,
+  .hud-stage1-hint {
+    bottom: 24px;
+    font-size: 12px;
+    padding: 9px 15px;
+  }
+}

@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>YU-SEOK JUNG · 3D Workspace Portfolio</title>
+    <meta
+      name="description"
+      content="Interactive 3D architectural workspace portfolio of Yu-Seok Jung."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=Noto+Sans+KR:wght@300;400;500;600&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div id="app">
+      <!-- CSS3D layer (behind WebGL cutout for physically accurate depth occlusion) -->
+      <div id="css3d-container"></div>
+
+      <!-- WebGL 3D Studio Canvas -->
+      <div id="webgl-container"></div>
+
+      <!-- Loading Overlay -->
+      <div id="loading-overlay" aria-live="polite">
+        <div class="loading-inner">
+          <p class="loading-brand">YU-SEOK JUNG · WORKSPACE</p>
+          <div class="loading-bar-track">
+            <div id="loading-bar-fill" class="loading-bar-fill"></div>
+          </div>
+          <p id="loading-status" class="loading-status">작업실 공간을 불러오는 중... 0%</p>
+        </div>
+      </div>
+
+      <!-- Top Navigation Bar -->
+      <header class="hud-top">
+        <button id="back-btn" class="hud-pill hud-back is-hidden" type="button" aria-label="이전 시점으로 돌아가기">
+          <span class="hud-back-arrow" aria-hidden="true">←</span>
+          <span id="back-btn-label">전체 보기</span>
+          <kbd class="hud-kbd">ESC</kbd>
+        </button>
+
+        <a
+          id="external-link"
+          class="hud-pill hud-external"
+          href="https://yuseok-portfolio.vercel.app"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          <span>새 탭에서 포트폴리오 열기</span>
+          <span class="hud-ext-arrow" aria-hidden="true">↗</span>
+        </a>
+      </header>
+
+      <!-- Stage 0 Bottom Prompt -->
+      <div id="stage0-prompt" class="hud-bottom-prompt is-hidden">
+        <p class="prompt-title">YU-SEOK JUNG · WORKSPACE</p>
+        <p class="prompt-subtitle">
+          <span class="prompt-dot" aria-hidden="true"></span>
+          화면을 클릭하여 책상으로 다가가기
+        </p>
+      </div>
+
+      <!-- Stage 1 Monitor Hover Hint -->
+      <div id="monitor-hover-hint" class="hud-hover-hint is-hidden" aria-hidden="true">
+        <span class="hint-dot"></span>
+        <span>모니터를 클릭하여 포트폴리오 조작하기</span>
+      </div>
+
+      <!-- Stage 1 Subtle Helper (when not hovering monitor) -->
+      <div id="stage1-hint" class="hud-stage1-hint is-hidden">
+        <span>마우스를 움직여 시야를 둘러보고, 모니터를 클릭해 보세요</span>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
