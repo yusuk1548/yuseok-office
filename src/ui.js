@@ -21,15 +21,34 @@ export class UIController {
     });
   }
 
-  setLoadingProgress(ratio) {
-    const pct = Math.round(ratio * 100);
-    this.loadingBarFill.style.width = `${pct}%`;
-    this.loadingStatus.textContent =
-      pct < 100 ? `작업실 공간을 불러오는 중... ${pct}%` : '모니터 및 조명 세팅 중...';
+  loadingPercent = 0;
+  loadingTarget = 0;
+  loadingFrame = null;
+
+  setLoadingProgress(percent) {
+    this.loadingTarget = Math.max(this.loadingTarget, Math.min(100, Math.round(percent)));
+    if (this.loadingFrame !== null || this.loadingPercent >= this.loadingTarget) return;
+
+    let previousTime = performance.now();
+    const advance = (now) => {
+      const elapsed = Math.min(50, now - previousTime);
+      previousTime = now;
+      this.loadingPercent = Math.min(this.loadingTarget, this.loadingPercent + elapsed * 0.16);
+      const shown = Math.floor(this.loadingPercent);
+      this.loadingBarFill.style.width = shown + '%';
+      this.loadingStatus.textContent = '작업실 공간을 불러오는 중... ' + shown + '%';
+      this.loadingFrame = this.loadingPercent < this.loadingTarget ? requestAnimationFrame(advance) : null;
+    };
+    this.loadingFrame = requestAnimationFrame(advance);
   }
 
-  hideLoading() {
-    this.loadingBarFill.style.width = '100%';
+  async finishLoading() {
+    this.setLoadingProgress(100);
+    while (this.loadingPercent < 100) {
+      await new Promise(resolve => requestAnimationFrame(resolve));
+    }
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    await new Promise(resolve => setTimeout(resolve, 350));
     this.loadingOverlay.classList.add('is-loaded');
     this.updateStage(this.stage);
   }

@@ -204,7 +204,6 @@ body.stage-2 .monitor-screen-gloss {
   height: 100%;
   background: var(--ink-primary);
   border-radius: 999px;
-  transition: width 0.2s ease-out;
 }
 
 .loading-status {
@@ -472,3 +471,6 @@ body.stage-2 .hud-kbd {
     padding: 9px 15px;
   }
 }
+
+#webgl-container { touch-action: none; }
+#webgl-container.is-dragging, #webgl-container.is-dragging canvas { cursor: grabbing; }

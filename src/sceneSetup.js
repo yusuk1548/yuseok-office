@@ -195,8 +195,10 @@ export function loadOfficeModel(onProgress) {
         resolve(model);
       },
       (xhr) => {
-        if (onProgress && xhr.total > 0) {
-          onProgress(Math.min(1, xhr.loaded / xhr.total));
+        if (onProgress) {
+          // Estimate download progress when the server omits Content-Length.
+          const ratio = xhr.total > 0 ? xhr.loaded / xhr.total : xhr.loaded / (xhr.loaded + 8 * 1024 * 1024);
+          onProgress(Math.min(1, ratio));
         }
       },
       (err) => {

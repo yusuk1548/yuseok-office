@@ -43,6 +43,11 @@ export class CameraRig {
     this.isZoomingToMonitor = false;
     this.monitorZoomCompleted = false;
 
+    this.orbit = new THREE.Spherical();
+    this.yaw = 0;
+    this.pitch = 0;
+    this.distanceScale = 1;
+    this.panOffset = new THREE.Vector3();
     this._targetPos = new THREE.Vector3();
     this._targetLookAt = new THREE.Vector3();
 
@@ -95,6 +100,10 @@ export class CameraRig {
   }
 
   setStage(nextStage) {
+    this.yaw = 0;
+    this.pitch = 0;
+    this.distanceScale = 1;
+    this.panOffset.set(0, 0, 0);
     this.stage = nextStage;
 
     if (nextStage === STAGE.MONITOR) {
@@ -107,6 +116,26 @@ export class CameraRig {
       this.isZoomingToMonitor = false;
       this.monitorZoomCompleted = false;
     }
+  }
+
+  rotateView(dx, dy, height) {
+    const speed = Math.PI * 1.8 / height;
+    this.yaw -= dx * speed;
+    const pose = this.poses[this.stage];
+    const baseAngle = this.orbit.setFromVector3(this._targetPos.copy(pose.pos).sub(pose.lookAt)).phi;
+    this.pitch = THREE.MathUtils.clamp(this.pitch - dy * speed, 0.16 - baseAngle, 1.54 - baseAngle);
+  }
+
+  zoomView(pixels) {
+    this.distanceScale = THREE.MathUtils.clamp(this.distanceScale * Math.exp(pixels * 0.0014), 0.42, 3.2);
+  }
+
+  panView(dx, dy, height) {
+    const scale = 2 * this.currentPos.distanceTo(this.currentLookAt)
+      * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) / height;
+    this.panOffset.addScaledVector(this._targetPos.setFromMatrixColumn(this.camera.matrix, 0), -dx * scale);
+    this.panOffset.addScaledVector(this._targetPos.setFromMatrixColumn(this.camera.matrix, 1), dy * scale);
+    this.panOffset.clampLength(0, this.stage === STAGE.OVERVIEW ? 120 : 40);
   }
 
   setPointer(ndcX, ndcY) {
@@ -153,8 +182,12 @@ export class CameraRig {
     this.smoothPointer.lerp(this.pointer, pointerAlpha);
 
     const base = this.poses[this.stage];
-    this._targetPos.copy(base.pos);
-    this._targetLookAt.copy(base.lookAt);
+    this.orbit.setFromVector3(this._targetPos.copy(base.pos).sub(base.lookAt));
+    this.orbit.theta += this.yaw;
+    this.orbit.phi += this.pitch;
+    this.orbit.radius *= this.distanceScale;
+    this._targetLookAt.copy(base.lookAt).add(this.panOffset);
+    this._targetPos.setFromSpherical(this.orbit).add(this._targetLookAt);
 
     if (this.stage === STAGE.OVERVIEW) {
       this._targetPos.x += this.smoothPointer.x * 5.0;

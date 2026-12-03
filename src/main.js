@@ -45,7 +45,7 @@ const clock = new THREE.Clock();
 
 const raycaster = new THREE.Raycaster();
 const pointerNDC = new THREE.Vector2(0, 0);
-let pointerDownPos = { x: 0, y: 0 };
+let drag = null;
 
 const ui = new UIController({
   onBack: () => stepBack(),
@@ -343,36 +343,60 @@ function isPointerOverMonitor() {
   );
 }
 
-window.addEventListener('pointermove', (e) => {
-  if (isLoopPaused) return;
-  updatePointerCoords(e.clientX, e.clientY);
-  if (cameraRig && cameraRig.stage === STAGE.DESK) {
-    ui.setMonitorHover(isPointerOverMonitor());
-  }
-});
+function canExplore() {
+  return cameraRig && !isLoopPaused && cameraRig.stage !== STAGE.MONITOR;
+}
 
 webglContainer.addEventListener('pointerdown', (e) => {
-  pointerDownPos = { x: e.clientX, y: e.clientY };
-  updatePointerCoords(e.clientX, e.clientY);
+  if (!canExplore() || drag || !e.isPrimary || (e.button !== 0 && e.button !== 2)) return;
+  drag = { id: e.pointerId, startX: e.clientX, startY: e.clientY, x: e.clientX, y: e.clientY,
+    moved: false, pan: e.button === 2 || e.shiftKey, primary: e.button === 0 };
+  webglContainer.setPointerCapture(e.pointerId);
 });
 
-webglContainer.addEventListener('click', (e) => {
-  if (!cameraRig) return;
-
-  // Forgiving movement threshold so trackpad taps always register reliably
-  const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
-  if (dist > 18) return;
-
-  updatePointerCoords(e.clientX, e.clientY);
-
-  if (cameraRig.stage === STAGE.OVERVIEW) {
-    setStage(STAGE.DESK);
-  } else if (cameraRig.stage === STAGE.DESK) {
-    if (isPointerOverMonitor()) {
-      setStage(STAGE.MONITOR);
-    }
+webglContainer.addEventListener('pointermove', (e) => {
+  if (!canExplore()) return;
+  if (drag && drag.id === e.pointerId) {
+    if (!drag.moved && Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) < 5) return;
+    drag.moved = true;
+    webglContainer.classList.add('is-dragging');
+    ui.setMonitorHover(false);
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    const h = Math.max(1, webglContainer.clientHeight);
+    if (drag.pan) cameraRig.panView(dx, dy, h);
+    else cameraRig.rotateView(dx, dy, h);
+    drag.x = e.clientX;
+    drag.y = e.clientY;
+    return;
   }
+  updatePointerCoords(e.clientX, e.clientY);
+  if (cameraRig.stage === STAGE.DESK) ui.setMonitorHover(isPointerOverMonitor());
 });
+
+function clearDrag() {
+  drag = null;
+  webglContainer.classList.remove('is-dragging');
+}
+webglContainer.addEventListener('lostpointercapture', clearDrag);
+webglContainer.addEventListener('pointercancel', clearDrag);
+webglContainer.addEventListener('pointerup', (e) => {
+  if (drag?.id !== e.pointerId) return;
+  const tapped = drag.primary && !drag.pan && !drag.moved &&
+    Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) < 5;
+  clearDrag();
+  if (!tapped || !canExplore()) return;
+  updatePointerCoords(e.clientX, e.clientY);
+  if (cameraRig.stage === STAGE.OVERVIEW) setStage(STAGE.DESK);
+  else if (isPointerOverMonitor()) setStage(STAGE.MONITOR);
+});
+
+webglContainer.addEventListener('contextmenu', (e) => e.preventDefault());
+webglContainer.addEventListener('wheel', (e) => {
+  if (!canExplore()) return;
+  e.preventDefault();
+  const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? webglContainer.clientHeight : 1;
+  cameraRig.zoomView(THREE.MathUtils.clamp(e.deltaY * unit, -500, 500));
+}, { passive: false });
 
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
@@ -445,11 +469,13 @@ function animate() {
 // Bootstrap: load studio.hdr + office.glb, detect monitor, apply PBR materials, bake static shadow once
 async function init() {
   try {
+    ui.setLoadingProgress(2);
     const [model] = await Promise.all([
-      loadOfficeModel((ratio) => ui.setLoadingProgress(ratio)),
+      loadOfficeModel((ratio) => ui.setLoadingProgress(2 + ratio * 88)),
       hdrPromise,
     ]);
 
+    ui.setLoadingProgress(95);
     webglScene.add(model);
 
     // 1. Detect monitor screen from original geometry/materials first
@@ -478,10 +504,11 @@ async function init() {
     webglRenderer.shadowMap.needsUpdate = true;
     renderSingleFrame();
 
-    ui.hideLoading();
+    await ui.finishLoading();
     resumeOuterRenderLoop();
   } catch (error) {
     console.error('Failed to initialize 3D workspace:', error);
+    cancelAnimationFrame(ui.loadingFrame);
     const status = document.getElementById('loading-status');
     if (status) {
       status.textContent = '3D 모델을 불러오는 중 오류가 발생했습니다. 콘솔을 확인해 주세요.';
