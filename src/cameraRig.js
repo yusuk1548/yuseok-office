@@ -68,7 +68,8 @@ export class CameraRig {
     // Stage 0: Full 3/4 architectural diorama overview (100% clear of chair occlusion)
     const overviewLookAt = new THREE.Vector3(-10, 82, 8);
     const overviewBaseDir = new THREE.Vector3(-135, 62, 218).normalize();
-    const overviewDist = 285 * Math.pow(narrowBoost, 0.72);
+    this.overviewScale = THREE.MathUtils.lerp(1.65, 3.2, THREE.MathUtils.smoothstep(aspect, 0.65, 1.6));
+    const overviewDist = 285 * Math.pow(narrowBoost, 0.72) * this.overviewScale;
     this.poses[STAGE.OVERVIEW].lookAt.copy(overviewLookAt);
     this.poses[STAGE.OVERVIEW].pos
       .copy(overviewLookAt)
@@ -99,6 +100,15 @@ export class CameraRig {
     this.poses[STAGE.MONITOR].lookAt.copy(m.frontOffsetCenter);
   }
 
+  startOverviewReveal() {
+    const pose = this.poses[STAGE.OVERVIEW];
+    this.currentPos.copy(pose.pos).sub(pose.lookAt)
+      .applyAxisAngle(new THREE.Vector3(0, 1, 0), -0.065)
+      .multiplyScalar(1.13).add(pose.lookAt);
+    this.camera.position.copy(this.currentPos);
+    this.camera.lookAt(this.currentLookAt);
+  }
+
   setStage(nextStage) {
     this.yaw = 0;
     this.pitch = 0;
@@ -127,7 +137,8 @@ export class CameraRig {
   }
 
   zoomView(pixels) {
-    this.distanceScale = THREE.MathUtils.clamp(this.distanceScale * Math.exp(pixels * 0.0014), 0.42, 3.2);
+    const baseScale = this.stage === STAGE.OVERVIEW ? this.overviewScale : 1;
+    this.distanceScale = THREE.MathUtils.clamp(this.distanceScale * Math.exp(pixels * 0.0014), 0.42 / baseScale, 3.2 / baseScale);
   }
 
   panView(dx, dy, height) {

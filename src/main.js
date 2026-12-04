@@ -505,6 +505,9 @@ async function init() {
     renderSingleFrame();
 
     await ui.finishLoading();
+    if (cameraRig.stage === STAGE.OVERVIEW && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      cameraRig.startOverviewReveal();
+    }
     resumeOuterRenderLoop();
   } catch (error) {
     console.error('Failed to initialize 3D workspace:', error);
